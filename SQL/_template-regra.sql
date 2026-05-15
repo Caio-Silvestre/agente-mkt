@@ -1,0 +1,12 @@
+-- =============================================================================
+-- Título: [ex.: Unificar leads de clientes]
+-- Objetivo: [o que a query responde na dashboard / para o agente]
+-- Context: Context/[arquivo].md
+-- Premissas:
+--   - [ex.: considerar apenas leads com status X]
+-- =============================================================================
+
+-- WITH exemplo AS (
+--   ...
+-- )
+-- SELECT ...

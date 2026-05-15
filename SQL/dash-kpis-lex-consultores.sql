@@ -1,0 +1,26 @@
+-- =============================================================================
+-- Dashboard KPIs — leads.consultores_lex (VARIANTE A)
+-- Context: Context/kpis-lex-dashboard.md
+-- Origem: Node-RED (período A/B, dia, atendimento RT, vendas de leads)
+--
+-- Substituir :data_inicio, :data_fim (e opcionalmente período B) antes de executar.
+-- HISTORICO_INICIO fixo no script original: 2025-09-01
+-- =============================================================================
+
+-- Ver arquivos modulares (regras alvo):
+--   regra-lex-lead-dedup-key.sql
+--   regra-lex-deduplicacao.sql  (último registro DESC)
+--   regra-lex-join-users.sql      (após dedup; email + branchio_code)
+--
+-- KPIs principais (após base_*_enriched):
+--   totalLeads       → COUNT(*) consultores_lex no período
+--   leadsUnicos      → COUNT base deduplicada por email
+--   baixaramApp      → download_app OR user_id IS NOT NULL
+--   cadastroRealizado→ user_id IS NOT NULL
+--   lexAtribuidosGestor → user com superior_imediato <> 'Lex00000'
+--   lexVendendo      → EXISTS vendas (codigovendedor, após lead_created_at, não CANCELADO)
+--   vendasDeLeads    → vendas no período ligadas ao leads_pool histórico
+--
+-- Atendimento: CTEs canais / leads_periodo_a_chats_enriched em chat_messages
+-- Query completa gerada dinamicamente no Node-RED — replicar a partir do script
+-- salvo no repositório quando houver versionamento do flow.

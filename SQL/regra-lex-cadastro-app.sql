@@ -1,0 +1,11 @@
+-- =============================================================================
+-- Cadastro Lex — métrica oficial
+-- Context: Context/consultores_lex.md
+--
+-- Cadastro realizado = match em public.users (não usar register_app).
+-- Ver implementação: SQL/regra-lex-join-users.sql
+-- KPIs: Context/kpis-lex-dashboard.md
+-- =============================================================================
+
+-- cadastro_realizado := (u.id IS NOT NULL)
+-- após LEFT JOIN LATERAL em regra-lex-join-users.sql

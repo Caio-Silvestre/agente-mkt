@@ -1,0 +1,31 @@
+-- =============================================================================
+-- Deduplicação consultores_lex
+-- Context: Context/kpis-lex-dashboard.md
+--
+-- Regra: sempre o ÚLTIMO registro no período (created_at DESC, id DESC).
+-- Chave: lead_dedup_key (e-mail normalizado OU branchio_code) — ver regra-lex-lead-dedup-key.sql
+-- Dedup ocorre ANTES do join com public.users (sem priorizar user na dedup).
+-- =============================================================================
+
+-- Funil / cadastro / vendas / leads únicos
+-- SELECT DISTINCT ON (lead_dedup_key)
+--   cl.*
+-- FROM leads.consultores_lex cl
+-- WHERE lead_dedup_key IS NOT NULL
+--   AND cl.created_at::date BETWEEN :data_inicio AND :data_fim
+-- ORDER BY lead_dedup_key, cl.created_at DESC, cl.id DESC;
+
+-- Atendimento (canal de chat) — mesma regra de “último registro”
+-- SELECT DISTINCT ON (lead_dedup_key)
+--   cl.ws_channel_id,
+--   cl.only_code,
+--   cl.created_at,
+--   cl.email,
+--   cl.branchio_code
+-- FROM leads.consultores_lex cl
+-- WHERE lead_dedup_key IS NOT NULL
+--   AND cl.ws_channel_id IS NOT NULL
+--   AND cl.created_at::date BETWEEN :data_inicio AND :data_fim
+-- ORDER BY lead_dedup_key, cl.created_at DESC, cl.id DESC;
+
+-- Legado Node-RED (substituir): base_* usava ASC; chat já usava DESC.
