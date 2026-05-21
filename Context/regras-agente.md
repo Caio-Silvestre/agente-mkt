@@ -62,6 +62,7 @@ Ver [lex-vs-clientes.md](./lex-vs-clientes.md).
 
 ---
 
-## 5. Lead Cliente ainda parcial
+## 5. Lead Cliente documentado
 
-Se o usuário escolher **Lead Cliente** e a pergunta exigir regras ainda não documentadas, informar o que falta em `leads.clientes` e não inventar a partir do funil Lex.
+Funil, KPIs e match: [clientes.md](./clientes.md), [kpis-clientes-dashboard.md](./kpis-clientes-dashboard.md).  
+Não confundir `leads.clientes` (captação) com `public.clientes` (CRM assinado).

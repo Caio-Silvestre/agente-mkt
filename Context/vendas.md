@@ -11,9 +11,9 @@ users.codigo = vendas.codigovendedor
 propostas.codigoproposta = vendas.codigoproposta
 ```
 
-Lead Lex → desempenho:
+**Lead Lex** (desempenho do vendedor): `consultores_lex` → `users` → `vendas.codigovendedor`
 
-`consultores_lex` → `users` (email / `branchio_code`) → `vendas` via `codigovendedor`
+**Lead Cliente** (consumidor): match lead → proposta → `vendas` por CPF / `public.clientes` / cep+numero — ver [kpis-clientes-dashboard.md](./kpis-clientes-dashboard.md)
 
 ## Status — regras de negócio
 

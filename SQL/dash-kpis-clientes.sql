@@ -1,0 +1,8 @@
+-- =============================================================================
+-- Dashboard KPIs — Lead Cliente (Node-RED)
+-- Context: Context/kpis-clientes-dashboard.md
+-- =============================================================================
+-- Coortes: self_sale | by_lex (lex)
+-- Base: leads.clientes ∪ clientes_contatos exclusivos
+-- Match: regra-cliente-match-proposta-venda.sql
+-- Legado teve_lex: id_lex IS NOT NULL — migrar para lex_interagiu

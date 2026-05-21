@@ -26,8 +26,8 @@ Quando o time fala **Lead Lex**, refere-se a **todo o domínio já documentado**
 |---|--------------|------------------|
 | **Quem é** | Pessoa que quer **virar vendedor** (Lex) | Pessoa que quer **comprar / contratar energia solar** |
 | **Objetivo de MKT** | Aquisição de canal de vendas | Aquisição de cliente final |
-| **Tabela principal** | `leads.consultores_lex` | `leads.clientes` *(a documentar)* |
-| **“Conversão” principal** | Virar linha em `public.users` | *(a documentar — proposta/venda cliente)* |
+| **Tabela principal** | `leads.consultores_lex` | `leads.clientes` (+ `clientes_contatos` no self sale) |
+| **“Conversão” principal** | Virar linha em `public.users` | Proposta → `venda` → `vendas` (LIBERADA) |
 | **Chat** | Sim — onboarding Lex, `only_code`, etc. | Sim — via `clientes.ws_channel_id` |
 | **Sem chat** | — | `clientes_contatos` *(fluxo separado)* |
 | **APP** | APP dos **vendedores** | *(a documentar)* |
@@ -60,5 +60,5 @@ Um **Lead Lex** que virou `users` pode **gerar** propostas/vendas para **cliente
 
 | Domínio | Status |
 |---------|--------|
-| **Lead Lex** | Documentado (ver [SUMARIO.md](../SUMARIO.md)) |
-| **Lead Cliente** | **Ainda não** — aguardando `leads.clientes` e `clientes_contatos` |
+| **Lead Lex** | [SUMARIO.md](../SUMARIO.md) |
+| **Lead Cliente** | [fluxo-lp-clientes.md](./fluxo-lp-clientes.md), [clientes.md](./clientes.md), [kpis-clientes-dashboard.md](./kpis-clientes-dashboard.md) |

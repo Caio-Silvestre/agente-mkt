@@ -13,7 +13,7 @@ Pergunta menciona **“lead”** sem dizer **Lead Lex** ou **Lead Cliente**?
 | Tipo | Tabela |
 |------|--------|
 | Lead Lex | `leads.consultores_lex` |
-| Lead Cliente | `leads.clientes` |
+| Lead Cliente | `leads.clientes` (+ `clientes_contatos` no self sale) |
 
 Detalhe: [Context/regras-agente.md](Context/regras-agente.md) — **não assumir Lex por padrão.**
 
@@ -23,7 +23,7 @@ Detalhe: [Context/regras-agente.md](Context/regras-agente.md) — **não assumir
 
 - Empresa vende **energia solar**.
 - **Lead Lex** = captação de **futuro vendedor** (tudo documentado até aqui em `consultores_lex` + `users` + chat + vendas do Lex).
-- **Lead Cliente** = captação de **cliente final** (`leads.clientes` — **ainda não documentado**).
+- **Lead Cliente** = captação de **cliente final** — [fluxo-lp-clientes](Context/fluxo-lp-clientes.md), coortes `lex` / `self_sale`.
 - Comparação: [Context/lex-vs-clientes.md](Context/lex-vs-clientes.md)
 
 ---
@@ -34,8 +34,11 @@ Detalhe: [Context/regras-agente.md](Context/regras-agente.md) — **não assumir
 |--------|--------|-----------|
 | `leads.consultores_lex` | Documentada | [Context/consultores_lex.md](Context/consultores_lex.md) |
 | `leads.chat_messages` | Documentada | [Context/chat_messages.md](Context/chat_messages.md) |
-| `leads.clientes` | Aguardando | — |
-| `leads.clientes_contatos` | Aguardando (fluxo **sem chat**) | — |
+| `leads.clientes` | Documentada | [Context/clientes.md](Context/clientes.md) |
+| `leads.clientes_contatos` | Documentada | [Context/clientes_contatos.md](Context/clientes_contatos.md) |
+| `public.clientes` (CRM assinados) | Documentada | [Context/public.clientes.md](Context/public.clientes.md) |
+| Desempenho Lead Cliente | Guia | [Context/desempenho-lead-cliente.md](Context/desempenho-lead-cliente.md) |
+| KPIs dash Cliente | Documentado | [Context/kpis-clientes-dashboard.md](Context/kpis-clientes-dashboard.md) |
 | `public.users` | Documentada | [Context/public.users.md](Context/public.users.md) |
 | `public.propostas` | Documentada | [Context/propostas.md](Context/propostas.md) |
 | `public.vendas` | Documentada | [Context/vendas.md](Context/vendas.md) |
@@ -78,15 +81,28 @@ Expressão da chave: [SQL/regra-lex-lead-dedup-key.sql](SQL/regra-lex-lead-dedup
 | Online na dash | **`is_online`** (última msg do canal); `consultor_online` válida, NULL em linhas só do lead |
 | Mensagens sistema | Lead/Consultor entrou e saiu (4 textos) — excluir de “falou” / “atendeu” |
 
-### Vendas e propostas
+### Lead Cliente
+
+| Tema | Regra |
+|------|--------|
+| Fluxo Lex (chat) | `ws_channel_id` NOT NULL → coorte `lex` |
+| Fluxo Self Sale | `ws_channel_id` NULL → coorte `self_sale`; pré-form em `clientes_contatos` |
+| Base KPI | `clientes` ∪ contatos exclusivos (email não duplicado) |
+| Dedup | `email_norm`, último registro; `lead_key` = `cliente:id` / `contato:id` |
+| Match proposta | CPF → cep#numero → email (JSON) |
+| Match venda | CPF → `public.clientes.codigoproposta` → cep+numero |
+| Tempo lead → venda | `clientes.created_at` → `propostas.datavenda` (confirmar vs `vendas.created_at`) |
+
+### Vendas e propostas (ambos funis)
 
 | Tema | Regra |
 |------|--------|
 | Vendedor | `users.codigo = propostas.codigovendedor = vendas.codigovendedor` |
 | Proposta ↔ venda | `propostas.codigoproposta = vendas.codigoproposta` |
 | Proposta converteu | `propostas.venda = true` |
-| Contagem de vendas | Excluir `status` cancelado (`CANCELADO` / validar no banco) |
-| Venda “faturando” | `status = 'LIBERADA'` |
+| Contagem de vendas | Excluir cancelado (`NOT ILIKE '%CANCEL%'` no dash cliente) |
+| Venda “faturando” | `LIBERADA` / `LIBERADO` |
+| Cliente assinado CRM | `public.clientes` (≠ `leads.clientes`) |
 
 ### Dashboard KPIs Lex (Node-RED)
 
@@ -112,6 +128,13 @@ Expressão da chave: [SQL/regra-lex-lead-dedup-key.sql](SQL/regra-lex-lead-dedup
 | [vendas.md](Context/vendas.md) | Vendas, status LIBERADA / cancelada |
 | [desempenho-lex-pos-cadastro.md](Context/desempenho-lex-pos-cadastro.md) | Funil lead → venda |
 | [queries-canonicas-lex.md](Context/queries-canonicas-lex.md) | Tempos e SQL padrão (Q1–Q8) |
+| [fluxo-lp-clientes.md](Context/fluxo-lp-clientes.md) | LP cliente: Lex vs Self Sale |
+| [clientes.md](Context/clientes.md) | `leads.clientes` |
+| [clientes_contatos.md](Context/clientes_contatos.md) | Pré-form self sale |
+| [public.clientes.md](Context/public.clientes.md) | CRM clientes assinados |
+| [kpis-clientes-dashboard.md](Context/kpis-clientes-dashboard.md) | KPIs Node-RED cliente |
+| [desempenho-lead-cliente.md](Context/desempenho-lead-cliente.md) | Funil cliente → venda |
+| [queries-canonicas-clientes.md](Context/queries-canonicas-clientes.md) | Tempos lead cliente |
 | [_template-tabela.md](Context/_template-tabela.md) | Modelo para novas tabelas |
 | [README.md](Context/README.md) | Índice da pasta |
 
@@ -129,6 +152,10 @@ Expressão da chave: [SQL/regra-lex-lead-dedup-key.sql](SQL/regra-lex-lead-dedup
 | [regra-chat-atendimento.sql](SQL/regra-chat-atendimento.sql) | lead_falou, lex_interagiu |
 | [regra-user-vendas-propostas.sql](SQL/regra-user-vendas-propostas.sql) | users → propostas → vendas |
 | [queries-canonicas-lex.sql](SQL/queries-canonicas-lex.sql) | Tempos lead/cadastro/proposta/venda |
+| [regra-cliente-lead-unificacao.sql](SQL/regra-cliente-lead-unificacao.sql) | clientes + contatos exclusivos |
+| [regra-cliente-match-proposta-venda.sql](SQL/regra-cliente-match-proposta-venda.sql) | Match CPF/cep/email |
+| [dash-kpis-clientes.sql](SQL/dash-kpis-clientes.sql) | Índice KPIs cliente |
+| [queries-canonicas-clientes.sql](SQL/queries-canonicas-clientes.sql) | Tempo lead → venda |
 | [_template-regra.sql](SQL/_template-regra.sql) | Modelo para novas regras |
 | [README.md](SQL/README.md) | Índice da pasta |
 
@@ -150,17 +177,21 @@ Expressão da chave: [SQL/regra-lex-lead-dedup-key.sql](SQL/regra-lex-lead-dedup
 | Vendas liberadas (faturando)? | [vendas](Context/vendas.md) — `status = 'LIBERADA'` |
 | Código do Lex | [public.users](Context/public.users.md) — `codigo` |
 | Chat misturando Lex e Cliente? | [regra-chat-escopo](SQL/regra-chat-escopo.sql) |
+| Leads cliente self sale vs lex? | [fluxo-lp-clientes](Context/fluxo-lp-clientes.md) — `ws_channel_id` |
+| Lead cliente gerou proposta/venda? | [kpis-clientes-dashboard](Context/kpis-clientes-dashboard.md) |
+| Tempo lead cliente → venda? | [queries-canonicas-clientes](Context/queries-canonicas-clientes.md) |
+| Venda do cliente: vendedor foi Lead Lex? | `vendas.codigovendedor` → `users` → `consultores_lex` |
+| `leads.clientes` vs `public.clientes`? | [lex-vs-clientes](Context/lex-vs-clientes.md), [public.clientes](Context/public.clientes.md) |
 
 ---
 
 ## Próximos passos (pendências)
 
-- [ ] Documentar **`leads.clientes`** (com chat via `ws_channel_id`)
-- [ ] Documentar **`leads.clientes_contatos`** (sem chat)
-- [ ] Atualizar script **Node-RED** com regras alvo (dedup, chat, `lex_interagiu`)
-- [ ] KPI Growth: vendas **LIBERADAS** por lead/campanha (Q4/Q8 em queries canônicas)
-- [ ] Queries lead **cliente** ↔ proposta / venda
-- [ ] Validar grafia exata do status cancelado no banco (`CANCELADO` vs `CANCELADA`)
+- [ ] **Cursor rules** (após validar docs Lex + Cliente)
+- [ ] Atualizar Node-RED Lex e Cliente (`lex_interagiu`, `lead_dedup_key`)
+- [ ] Confirmar âncora tempo venda: `datavenda` vs `vendas.created_at`
+- [ ] Schema completo `public.clientes` no banco (doc usou colunas do KPI)
+- [ ] Escopar `chat_messages` RT só canais de `leads.clientes` / `consultores_lex`
 
 ---
 

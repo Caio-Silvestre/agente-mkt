@@ -23,6 +23,10 @@ Queries derivadas das dashboards de marketing (Node-RED / CRM). Cada arquivo dev
 | [regra-chat-escopo.sql](./regra-chat-escopo.sql) | Chat só via Lex ou Clientes |
 | [regra-chat-atendimento.sql](./regra-chat-atendimento.sql) | lead_falou, lex_interagiu, sistema |
 | [regra-user-vendas-propostas.sql](./regra-user-vendas-propostas.sql) | users → propostas → vendas |
-| [queries-canonicas-lex.sql](./queries-canonicas-lex.sql) | **Canônicas:** tempo lead/cadastro/proposta/venda (Q7 completa) |
+| [queries-canonicas-lex.sql](./queries-canonicas-lex.sql) | **Canônicas Lex** (Q7 completa) |
+| [regra-cliente-lead-unificacao.sql](./regra-cliente-lead-unificacao.sql) | Base clientes + contatos |
+| [regra-cliente-match-proposta-venda.sql](./regra-cliente-match-proposta-venda.sql) | Match proposta/venda |
+| [dash-kpis-clientes.sql](./dash-kpis-clientes.sql) | Índice KPIs cliente |
+| [queries-canonicas-clientes.sql](./queries-canonicas-clientes.sql) | **Canônicas Cliente** (tempo → venda) |
 | *(aguardando material)* | Unificação leads clientes |
 | *(aguardando material)* | Lead cliente ↔ proposta / venda |

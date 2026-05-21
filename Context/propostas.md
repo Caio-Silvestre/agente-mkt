@@ -39,11 +39,27 @@ Quando `venda = true`, existe venda associada ao fluxo comercial (validar també
 | `proposta_tecnica_gerada` | bool | PT gerada |
 | `data_geracao_proposta_tecnica` | timestamp | Data PT |
 
-## Uso em analytics (Growth / desempenho Lex)
+## Uso em analytics
 
-- **Propostas por vendedor** no período: filtrar `created_at` (ou `datavenda` conforme pergunta).
-- **Taxa proposta → venda:** propostas com `venda = true` / total propostas do `codigovendedor`.
-- Cruzar com lead Lex: `consultores_lex` → `users` → `propostas`.
+### Lead Lex (vendedor)
+
+- `users.codigo = propostas.codigovendedor`
+- Cruzar: `consultores_lex` → `users` → `propostas`
+
+### Lead Cliente (consumidor)
+
+Match com `leads.clientes` (prioridade no dash):
+
+| rank | Campo |
+|------|--------|
+| 1 | `f_str_numero(cpfcnpj)` = JSON `dados_cliente` / `cliente_complemento` → `cpfCnpj` |
+| 2 | `cep \|\| '#' \|\| numero` |
+| 3 | `email_norm` em JSON |
+
+Ver `SQL/regra-cliente-match-proposta-venda.sql`.
+
+- **`venda = true`** → converteu; status fino em `vendas.status` (ex. LIBERADA).
+- **`datavenda`** — âncora para tempo lead → venda ([queries-canonicas-clientes.md](./queries-canonicas-clientes.md)).
 
 ## SQL relacionado
 
