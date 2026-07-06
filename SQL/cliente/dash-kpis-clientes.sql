@@ -1,0 +1,13 @@
+-- =============================================================================
+-- Dashboard KPIs — Lead Cliente (Node-RED v2)
+-- Context: Context/kpis-clientes-dashboard.md
+-- Script: NodeRED/kpi-lead-clientes.js
+-- Match: SQL/regra-cliente-match-proposta-venda.sql
+--
+-- Testar no DBeaver:
+--   dash-kpis-clientes-dbeaver.sql        → JSON completo (igual Node-RED)
+--   dash-kpis-clientes-dbeaver-resumo.sql → tabela self_sale / by_lex / TOTAL
+--   dash-kpis-clientes-dbeaver-auditoria.sql → linhas vendas LIBERADAS
+--   lista-lead-clientes-dbeaver.sql       → JSON lista (filtro status_venda)
+--   lista-lead-clientes-dbeaver-tabela.sql → tabela lista LIBERADO/LIBERADA
+-- =============================================================================

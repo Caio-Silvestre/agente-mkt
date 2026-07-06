@@ -1,0 +1,24 @@
+-- =============================================================================
+-- Unificação Lead Cliente: clientes + contatos exclusivos
+-- Context: Context/clientes.md, clientes_contatos.md
+-- =============================================================================
+
+-- Normalização (requer f_str_numero no banco):
+-- email_norm    = NULLIF(lower(trim(email)), '')
+-- telefone_norm = NULLIF(f_str_numero(telefone), '')
+-- lead_dedup_key = COALESCE(email_norm, telefone_norm)
+-- cpf_norm    = NULLIF(f_str_numero(cpfcnpj), '')
+-- cep_num_key = cep::text || '#' || numero::text  (quando ambos NOT NULL)
+
+-- Contatos exclusivos: email OU telefone; excluir se já existir em clientes (email ou telefone)
+-- Dedup (com lead_dedup_key): DISTINCT ON (lead_dedup_key) ... ORDER BY created_at DESC, lead_key DESC
+-- lead_dedup_key = COALESCE(email_norm, telefone_norm)
+-- Sem lead_dedup_key: mantém todas as linhas
+--
+-- Coorte (coluna origem em leads.clientes, default 'LP'):
+--   lex       = ws_channel_id IS NOT NULL OR COALESCE(origem, 'LP') <> 'LP'
+--   self_sale = ws_channel_id IS NULL AND COALESCE(origem, 'LP') = 'LP'
+--   contatos exclusivos: origem = 'LP' (implícito no UNION)
+--
+-- Excluir dos KPIs (não entram em nenhuma coorte):
+--   AND c.origem IS DISTINCT FROM 'coonecta'

@@ -1,0 +1,247 @@
+================================================================================
+REFERÊNCIA DE MATCH — KPIs LEAD LEX (v2)
+================================================================================
+Script: NodeRED/lex/experimental/kpi-lead-lex.js
+SQL:    SQL/lex/regra-lex-lead-dedup-key.sql, SQL/lex/regra-lex-deduplicacao.sql,
+        SQL/lex/regra-lex-join-users.sql, SQL/compartilhado/regra-chat-escopo.sql
+Doc:    Context/lex/kpis-lex-dashboard.md
+
+Última revisão: v2 Node-RED (lead_dedup_key, datavenda, lex_interagiu, escopo chat Lex).
+
+================================================================================
+1. PIPELINE GERAL
+================================================================================
+
+  leads.consultores_lex
+       │
+       ├─► base_*           (leads captados no período, dedup DESC)
+       │     └─► base_*_enriched  (+ public.users)
+       │
+       ├─► leads_pool_*     (pool histórico p/ vendasDeLeads, desde 2025-09-01)
+       │     └─► leads_pool_*_enriched
+       │
+       ├─► vendas_periodo_* (vendas com datavenda no período)
+       │
+       └─► leads_periodo_a_chats (+ enriched)  — só atendimento período A
+
+  Atendimento RT: chat_messages escopado a consultores_lex.ws_channel_id
+
+================================================================================
+2. BASE — leads.consultores_lex
+================================================================================
+
+Tabela única de captação Lex (LP vendedor).
+
+Chave de deduplicação (lead_dedup_key):
+  COALESCE(
+    NULLIF(lower(trim(cl.email)), ''),
+    NULLIF(trim(cl.branchio_code), '')
+  )
+
+Regras:
+  - Com e-mail: dedup por e-mail normalizado
+  - Sem e-mail (deeplink): dedup por branchio_code
+  - lead_dedup_key IS NOT NULL obrigatório na base deduplicada
+  - DISTINCT ON (lead_dedup_key) ORDER BY created_at DESC, id DESC → ÚLTIMO registro
+
+Filtro período (base_*): cl.created_at::date entre startDate e endDate
+
+Pool histórico (leads_pool_*):
+  - cl.created_at desde HISTORICO_INICIO ('2025-09-01') até fim do período analisado
+  - Mesma dedup lead_dedup_key DESC
+  - Usado APENAS em vendasDeLeads (atribuição retroativa)
+
+================================================================================
+3. MATCH LEAD → public.users (cadastro)
+================================================================================
+
+Tipo: LEFT JOIN LATERAL (1 user por lead, ORDER BY u.id LIMIT 1)
+
+Condição OR (sem CPF):
+  Rank implícito — e-mail OU branchio_code:
+
+  (cl.email IS NOT NULL AND lower(u.email) = lower(cl.email))
+  OR
+  (cl.branchio_code IS NOT NULL AND u.branchio_code IS NOT NULL
+   AND cl.branchio_code = u.branchio_code)
+
+Filtros em u.datacadastro (conforme contexto):
+  - base_a / cadastroRealizado: datacadastro no período A
+  - base_b: datacadastro no período B
+  - base_dia: datacadastro = CURRENT_DATE
+  - leads_pool_*: datacadastro desde 2025-09-01 até fim do período
+
+Cadastro confirmado: user_id IS NOT NULL (u.id)
+
+VARIANTE A — cadastrou (atendimento):
+  EXISTS em users com:
+    - datacadastro >= lead_created_at
+    - MESMO filtro período A em u.datacadastro (alinha com cadastroRealizado)
+
+================================================================================
+4. MATCH USER → VENDA (lexVendendo, vendasDeLeads)
+================================================================================
+
+Ligação direta (sem match CPF/CEP):
+  public.users.codigo = public.vendas.codigovendedor
+
+Âncora temporal: propostas.datavenda (JOIN obrigatório)
+  vendas.codigoproposta = propostas.codigoproposta
+  p.datavenda IS NOT NULL
+
+CTE vendas_periodo_*:
+  FROM vendas v
+  INNER JOIN propostas p ON p.codigoproposta = v.codigoproposta
+  WHERE p.datavenda::date no período do dashboard
+
+Cancelamento: status NOT ILIKE '%CANCEL%'
+
+================================================================================
+5. KPIs POR PERÍODO (periodoA / periodoB / numerosDia)
+================================================================================
+
+------------------------------------------------------------------------------
+KPI: totalLeads
+------------------------------------------------------------------------------
+  Tabela:     leads.consultores_lex (sem dedup)
+  Agregação:  COUNT(*) com filtro created_at no período
+  Match:      nenhum
+
+------------------------------------------------------------------------------
+KPI: leadsUnicos
+------------------------------------------------------------------------------
+  Tabela:     base_*_enriched (após dedup lead_dedup_key DESC)
+  Agregação:  COUNT(*)
+  Match:      nenhum — 1 linha por lead_dedup_key
+
+------------------------------------------------------------------------------
+KPI: baixaramApp
+------------------------------------------------------------------------------
+  Tabela:     base_*_enriched
+  Condição:   download_app IS TRUE OR user_id IS NOT NULL
+  Match user: seção 3
+
+------------------------------------------------------------------------------
+KPI: cadastroRealizado
+------------------------------------------------------------------------------
+  Tabela:     base_*_enriched
+  Condição:   user_id IS NOT NULL
+  Match:      consultores_lex → users (email | branchio_code)
+  Período:    u.datacadastro no período do KPI
+
+------------------------------------------------------------------------------
+KPI: lexAtribuidosGestor
+------------------------------------------------------------------------------
+  Tabela:     base_*_enriched
+  Condição:   user_id IS NOT NULL
+              AND COALESCE(superior_imediato, 'Lex00000') <> 'Lex00000'
+  Colunas:    users.superior_imediato
+
+------------------------------------------------------------------------------
+KPI: lexVendendo
+------------------------------------------------------------------------------
+  Coorte:     leads captados NO período (base_*_enriched)
+  Condição:   user cadastrado + EXISTS venda válida após o lead
+  Match:
+    users.codigo = vendas.codigovendedor
+    propostas.datavenda::date >= lead_created_at
+  Período venda: SEM filtro de mês — qualquer venda após o lead (com datavenda)
+  Status:       NOT ILIKE '%CANCEL%'
+
+------------------------------------------------------------------------------
+KPI: vendasDeLeads
+------------------------------------------------------------------------------
+  Coorte vendas: vendas_periodo_* (datavenda no período)
+  Coorte leads:  leads_pool_*_enriched (captação desde 2025-09-01)
+  Agregação:     COUNT(DISTINCT codigoproposta)
+  Match:
+    vp.codigovendedor = b.user_codigo
+    vp.data_venda_efetiva::date >= b.lead_created_at
+    b.user_id IS NOT NULL
+  Pergunta:      "Vendas do mês atribuíveis a leads MKT (lookback histórico)"
+
+================================================================================
+6. ATENDIMENTO — tempo real (sem filtro de data)
+================================================================================
+
+Escopo: canais_lex = DISTINCT ws_channel_id FROM consultores_lex
+        chat_messages INNER JOIN canais_lex
+
+------------------------------------------------------------------------------
+KPI: semAtendimento / emAtendimento
+------------------------------------------------------------------------------
+  Base:       leads_atendimento (tem_cliente = true)
+  tem_lex:    BOOL_OR id_lex + conteúdo/anexo real (fora 4 msgs sistema)
+  is_online:  última msg do canal (created_at DESC, id DESC)
+  semAtendimento: tem_lex = false AND is_online_atual = true
+  emAtendimento:  tem_lex = true  AND is_online_atual = true
+
+================================================================================
+7. ATENDIMENTO — período A (bloco atendimento no JSON)
+================================================================================
+
+Base: leads_periodo_a_chats
+  - DISTINCT ON (lead_dedup_key) último lead com ws_channel_id no período A
+  - JOIN chat via channel_id = ws_channel_id
+
+Flags (leads_periodo_a_chats_enriched):
+  lex_interagiu: id_lex + content/anexo fora das 4 mensagens de sistema
+  lead_falou:    token_cliente + content fora das 4 mensagens
+  cadastrou:     EXISTS users (Variante A — seção 3)
+
+------------------------------------------------------------------------------
+KPI: atendido
+------------------------------------------------------------------------------
+  only_code = false AND lex_interagiu = true
+
+------------------------------------------------------------------------------
+KPI: semAtendimentoPeriodo
+------------------------------------------------------------------------------
+  only_code = false AND lex_interagiu = false
+
+------------------------------------------------------------------------------
+KPI: onlyCode
+------------------------------------------------------------------------------
+  only_code = true AND lead_falou = false
+
+------------------------------------------------------------------------------
+KPI: atendidoCadastrou
+------------------------------------------------------------------------------
+  only_code = false AND lex_interagiu AND cadastrou
+
+------------------------------------------------------------------------------
+KPI: onlyCodeCadastrou
+------------------------------------------------------------------------------
+  only_code = true AND NOT lead_falou AND cadastrou
+
+================================================================================
+8. MENSAGENS DE SISTEMA (excluídas de conversa)
+================================================================================
+
+  Lead entrou no chat
+  Lead saiu do chat
+  Consultor entrou no chat
+  Consultor saiu no chat
+
+================================================================================
+9. PARÂMETROS PAYLOAD
+================================================================================
+
+  startDate / endDate     — período A (obrigatórios)
+  startDate2 / endDate2   — período B
+  compareEnabled: false   — ignora período B
+  numerosDia              — sempre CURRENT_DATE (automático na query)
+
+================================================================================
+10. DIVERGÊNCIAS ESPERADAS VS LEGADO
+================================================================================
+
+  leadsUnicos          — pode subir (branchio + dedup DESC)
+  atendido             — pode cair (lex_interagiu mais restrito)
+  lexVendendo          — pode mudar (datavenda vs vendas.created_at)
+  vendasDeLeads        — idem + pool histórico com dedup DESC
+  semAtendimento RT    — pode mudar (escopo só canais Lex)
+
+================================================================================
+FIM
+================================================================================

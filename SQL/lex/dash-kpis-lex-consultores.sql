@@ -1,0 +1,25 @@
+-- =============================================================================
+-- Dashboard KPIs — leads.consultores_lex (v2)
+-- Context: Context/kpis-lex-dashboard.md
+-- Script Node-RED: NodeRED/kpi-lead-lex.js
+--
+-- Substituir :data_inicio, :data_fim (e opcionalmente período B) antes de executar.
+-- HISTORICO_INICIO fixo no script original: 2025-09-01
+-- =============================================================================
+
+-- Ver arquivos modulares (regras alvo):
+--   regra-lex-lead-dedup-key.sql
+--   regra-lex-deduplicacao.sql  (último registro DESC)
+--   regra-lex-join-users.sql      (após dedup; email + branchio_code)
+--
+-- KPIs principais (após base_*_enriched):
+--   totalLeads       → COUNT(*) consultores_lex no período
+--   leadsUnicos      → COUNT base deduplicada por email
+--   baixaramApp      → download_app OR user_id IS NOT NULL
+--   cadastroRealizado→ user_id IS NOT NULL
+--   lexAtribuidosGestor → user com superior_imediato <> 'Lex00000'
+--   lexVendendo      → EXISTS vendas + propostas.datavenda >= lead, não cancelada
+--   vendasDeLeads    → datavenda no período, pool histórico desde 2025-09-01
+--
+-- Query executável DBeaver (junho/2026): SQL/dash-kpis-lex-dbeaver.sql
+-- Resumo tabela: SQL/dash-kpis-lex-dbeaver-resumo.sql

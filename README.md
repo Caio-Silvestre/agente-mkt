@@ -1,19 +1,40 @@
 # Agente Comercial — Marketing
 
-Base de conhecimento para um agente de IA comercial focado em marketing.
+Base de conhecimento para medir desempenho de aquisição (Lead Lex + Lead Cliente) — energia solar.
 
-**Comece por:** [SUMARIO.md](SUMARIO.md) — mapa de tabelas, regras e links para todos os arquivos.
+**Comece por:** [SUMARIO.md](SUMARIO.md)
+
+## Estrutura do repositório
+
+```text
+agente-mkt/
+├── SUMARIO.md              ← índice principal
+├── docs/                   ← paridade, roadmap, mapas KPI, auditoria
+├── Context/
+│   ├── compartilhado/      ← chat, propostas, vendas, regras agente
+│   ├── lex/                ← funil vendedor
+│   └── cliente/            ← funil consumidor
+├── SQL/
+│   ├── compartilhado/
+│   ├── lex/
+│   ├── cliente/
+│   └── auditoria/          ← validação KPI a KPI
+└── NodeRED/
+    ├── cliente/            ← produção v2
+    └── lex/experimental/   ← KPI Lex — validar antes de deploy
+```
 
 | Pasta | Conteúdo |
 |-------|----------|
-| `SQL/` | Queries de exemplo e regras de negócio isoladas (joins, unificação de leads, UTMs, Lex, etc.) |
-| `Context/` | Documentação em Markdown: tabelas, colunas, origem dos dados e fluxos que alimentam cada fonte |
+| [docs/](docs/README.md) | Checklist paridade, roadmap, mapas KPI, guia auditoria |
+| [Context/](Context/README.md) | Domínio: tabelas, fluxos, definições |
+| [SQL/](SQL/README.md) | Regras e queries DBeaver |
+| [NodeRED/](NodeRED/README.md) | Function nodes do CRM |
 
 ## Como contribuir
 
-1. **Context** — Para cada tabela ou fonte, crie um `.md` em `Context/` (use `_template-tabela.md` como base).
-2. **SQL** — Para cada regra ou query de dashboard, adicione um `.sql` em `SQL/` com comentários que expliquem a regra.
+1. **Context** — novo `.md` na subpasta do funil (`lex/`, `cliente/` ou `compartilhado/`)
+2. **SQL** — nova regra em `SQL/<funil>/regra-*.sql`
+3. **Paridade** — atualizar [docs/checklist-paridade.md](docs/checklist-paridade.md)
 
-O agente deve consultar `Context/` para entender o domínio e `SQL/` para padrões de consulta alinhados às dashboards do CRM (Node-RED).
-
-**Regra obrigatória:** se a pergunta citar “lead” sem especificar Lex ou Cliente, o agente deve **perguntar qual funil** antes de consultar — ver [Context/regras-agente.md](Context/regras-agente.md).
+**Regra obrigatória:** “lead” sem tipo → perguntar Lex ou Cliente — [Context/compartilhado/regras-agente.md](Context/compartilhado/regras-agente.md)

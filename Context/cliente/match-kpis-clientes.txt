@@ -1,0 +1,307 @@
+================================================================================
+REFERÊNCIA DE MATCH — KPIs LEAD CLIENTE (v2)
+================================================================================
+Scripts: NodeRED/cliente/kpi-lead-clientes.js, lista-lead-clientes.js, export-lead-clientes.js,
+         funil-pizza-lead-clientes.js
+Lib:     NodeRED/cliente/lib/buildClienteMatchSql.js
+SQL:     SQL/cliente/regra-cliente-match-proposta-venda.sql
+
+Última revisão: alinhado ao deploy v2 (dedup email|telefone, datavenda, match CPF→CEP→email).
+
+================================================================================
+1. PIPELINE GERAL (ordem das CTEs)
+================================================================================
+
+  leads.clientes
+       +
+  leads.clientes_contatos (exclusivos)
+       │
+       ▼
+  leads_base_*           ← filtro período em created_at (c / ct)
+       │
+       ▼
+  leads_coorte_*         ← cohorte lex | self_sale + lead_dedup_key
+       │
+       ▼
+  leads_canonical_*      ← dedup (último registro por chave)
+       │
+       ├──► propostas_*  → public.propostas
+       ├──► public_clientes_candidatos_* → public.clientes
+       └──► vendas_*     → public.vendas (via propostas.datavenda)
+
+================================================================================
+2. BASE DE LEADS — de onde vem cada linha
+================================================================================
+
+TABELA A: leads.clientes (alias c)
+  Filtro período: c.created_at::date entre startDate e endDate
+  Colunas usadas no match:
+    - email        → email_norm   = NULLIF(LOWER(TRIM(email)), '')
+    - telefone     → telefone_norm = NULLIF(f_str_numero(telefone), '')
+    - cpfcnpj      → cpf_norm     = NULLIF(f_str_numero(cpfcnpj), '')
+    - cep + numero → cep_num_key  = cep::text || '#' || numero::text
+    - ws_channel_id + origem → cohorte (ver COORTE abaixo)
+    - utm_*        → pizzas UTM (funil)
+  lead_key: 'cliente:' || c.id
+
+TABELA B: leads.clientes_contatos (alias ct) — só entra se EXCLUSIVO
+  Condição de exclusividade (lookup único por query):
+    - NOT EXISTS em clientes_emails  (e-mail já em leads.clientes)
+    - NOT EXISTS em clientes_telefones (telefone já em leads.clientes)
+  Filtro período: ct.created_at::date no período
+  Match keys: email_norm, telefone_norm (cpf/cep/utm = NULL)
+  lead_key: 'contato:' || ct.id
+  cohorte: sempre self_sale (origem implícita LP, sem ws_channel_id)
+
+DEDUP (leads_canonical_*):
+  Chave: lead_dedup_key = COALESCE(email_norm, telefone_norm)
+  Com chave: DISTINCT ON (lead_dedup_key) ORDER BY created_at DESC, lead_key DESC
+  Sem chave (sem email e sem telefone): mantém todas as linhas
+
+COORTE (leads_coorte_*):
+  lex       = ws_channel_id IS NOT NULL OR COALESCE(origem, 'LP') <> 'LP'
+  self_sale = ws_channel_id IS NULL AND COALESCE(origem, 'LP') = 'LP'
+  contatos exclusivos: origem implícita 'LP'
+
+EXCLUSÃO (antes da coorte):
+  origem = 'coonecta' → não entra na base de KPIs
+
+================================================================================
+3. MATCH LEAD → PROPOSTA (public.propostas)
+================================================================================
+
+Origem candidatos: propostas_periodo_* (propostas com created_at no período)
+
+JOIN por rank (menor = mais confiável):
+
+  Rank 1 — CPF/CNPJ
+    LEAD:  leads_canonical.cpf_norm
+    PROP:  f_str_numero(p.dados_cliente->>'cpfCnpj')
+        OU f_str_numero(p.cliente_complemento->>'cpfCnpj')
+
+  Rank 2 — CEP + número
+    LEAD:  leads_canonical.cep_num_key
+    PROP:  p.cep::text || '#' || p.numero::text
+
+  Rank 3 — E-mail
+    LEAD:  leads_canonical.email_norm
+    PROP:  LOWER(TRIM(COALESCE(
+             p.dados_cliente->>'email',
+             p.dados_cliente->>'Email',
+             p.cliente_complemento->>'email'
+           )))
+
+Filtros temporais (propostas_validas_*):
+  - pp.created_at >= lead.created_at   (proposta não anterior ao lead)
+  - pp.created_at no período do dashboard
+
+Agregação:
+  propostas_pares_*     → DISTINCT ON (lead_key, proposta_id) menor match_rank
+  propostas_por_lead_*  → COUNT por lead_key → total_propostas
+
+================================================================================
+4. MATCH LEAD → public.clientes (ponte CRM)
+================================================================================
+
+Origem: leads_canonical_*
+
+  Rank 1 — CPF
+    LEAD: lc.cpf_norm
+    PC:   NULLIF(f_str_numero(pc.cpfcnpj), '')
+
+  Rank 2 — CEP + número
+    LEAD: lc.cep_num_key
+    PC:   pc.cep::text || '#' || pc.numero::text
+
+  Rank 3 — E-mail
+    LEAD: lc.email_norm
+    PC:   NULLIF(LOWER(TRIM(pc.email)), '')
+
+Uso: obter pc.codigoproposta para ligar à venda (caminho B do match de vendas).
+
+================================================================================
+5. MATCH LEAD → VENDA (public.vendas + public.propostas)
+================================================================================
+
+Âncora de data: propostas.datavenda (NÃO vendas.created_at)
+
+vendas_periodo_*:
+  FROM public.vendas v
+  INNER JOIN public.propostas p ON p.codigoproposta = v.codigoproposta
+  WHERE p.datavenda IS NOT NULL
+    AND p.datavenda::date no período
+
+Três caminhos (vendas_candidatos_*):
+
+  Caminho A — CPF direto (rank 1)
+    LEAD: lc.cpf_norm
+    VENDA: NULLIF(f_str_numero(v.cpfcnpj), '')
+
+  Caminho B — via public.clientes (rank do PC)
+    LEAD → public_clientes_candidatos_* (match acima)
+    VENDA: v.codigoproposta = pc.codigoproposta
+
+  Caminho C — CEP+número direto em public.clientes (rank 2)
+    LEAD: lc.cep = pc.cep AND lc.numero::text = pc.numero::text
+    VENDA: v.codigoproposta = pc.codigoproposta
+
+Filtros temporais (vendas_validas_*):
+  - data_venda_efetiva (= p.datavenda) >= lead.created_at::date
+  - datavenda no período
+
+Flags por lead (vendas_flags_* — BOOL_OR em todas vendas válidas):
+  tem_venda     = status NOT ILIKE '%CANCEL%'
+  tem_liberada  = status IN ('LIBERADA', 'LIBERADO')
+  tem_cancelada = status ILIKE '%CANCEL%'
+
+Venda canônica (lista/export — uma linha exibida):
+  ORDER BY: LIBERADA/LIBERADO primeiro → match_rank ASC → datavenda DESC
+
+================================================================================
+6. KPIs POR COORTE (periodoA / periodoB / numerosDia)
+================================================================================
+
+Estrutura JSON: periodoA.self_sale | periodoA.by_lex (idem B, dia)
+
+------------------------------------------------------------------------------
+KPI: total_leads
+------------------------------------------------------------------------------
+  Tabela:     leads_coorte_* (antes da dedup canônica)
+  Agregação:  COUNT(*) GROUP BY cohorte
+  Match:      nenhum — só contagem de linhas na base unificada
+  Período:    created_at do lead (c ou ct) no intervalo
+
+------------------------------------------------------------------------------
+KPI: leads_unicos
+------------------------------------------------------------------------------
+  Tabela:     leads_canonical_*
+  Agregação:  COUNT(*) WHERE lead_dedup_key IS NOT NULL, por cohorte
+  Match:      nenhum — resultado da dedup COALESCE(email, telefone)
+  Período:    lead captado no período (filtro em leads_base)
+
+------------------------------------------------------------------------------
+KPI: propostas_geradas
+------------------------------------------------------------------------------
+  Tabelas:    leads_canonical_* LEFT JOIN propostas_por_lead_*
+  Agregação:  COUNT(*) WHERE total_propostas > 0, por cohorte
+  Match:      lead_key = lead_key (seção 3)
+  Período:    proposta created_at no período E >= lead.created_at
+
+------------------------------------------------------------------------------
+KPI: vendas_realizadas
+------------------------------------------------------------------------------
+  Tabelas:    leads_canonical_* LEFT JOIN vendas_flags_*
+  Agregação:  COUNT(*) WHERE tem_venda IS TRUE, por cohorte
+  Match:      lead_key via seção 5
+  Período:    propostas.datavenda no período
+
+------------------------------------------------------------------------------
+KPI: vendas_liberadas
+------------------------------------------------------------------------------
+  Tabelas:    leads_canonical_* LEFT JOIN vendas_flags_*
+  Agregação:  COUNT(*) WHERE tem_liberada IS TRUE, por cohorte
+  Match:      idem vendas_realizadas
+  Período:    datavenda no período
+
+------------------------------------------------------------------------------
+KPI: vendas_canceladas
+------------------------------------------------------------------------------
+  Tabelas:    leads_canonical_* LEFT JOIN vendas_flags_*
+  Agregação:  COUNT(*) WHERE tem_cancelada IS TRUE, por cohorte
+  Match:      idem
+  Período:    datavenda no período
+
+================================================================================
+7. KPIs DE ATENDIMENTO (bloco atendimento — tempo real + período A/dia)
+================================================================================
+
+ESCOPO CHAT: apenas canais de leads.clientes.ws_channel_id (canais_cliente)
+
+------------------------------------------------------------------------------
+KPI: sem_atendimento / em_atendimento (tempo real)
+------------------------------------------------------------------------------
+  Tabelas:    leads.chat_messages cm
+              INNER JOIN canais_cliente (ws_channel_id de leads.clientes)
+  Agregação:  por channel_id → leads_atendimento (tem_cliente = true)
+  Colunas:
+    tem_lex         = BOOL_OR(id_lex + conteúdo/anexo real, fora msgs sistema)
+    is_online_atual = última msg (ORDER BY created_at DESC, id DESC)
+  sem_atendimento: tem_lex = false AND is_online_atual = true
+  em_atendimento:  tem_lex = true  AND is_online_atual = true
+  Período:       NENHUM (real-time)
+
+------------------------------------------------------------------------------
+KPI: encerrado_sem_atendimento_periodo / atendidos_periodo
+------------------------------------------------------------------------------
+  Tabelas:    leads_canonical_* (cohorte = 'lex' com ws_channel_id — atendimento exige chat)
+  Flag:       lex_interagiu = EXISTS em chat_messages:
+                cm.channel_id = lead.ws_channel_id
+                AND id_lex IS NOT NULL
+                AND (content fora das 4 msgs sistema OU attachment_url)
+  Período:    lead created_at no período A (ou dia)
+
+------------------------------------------------------------------------------
+KPI: atendidos_periodo_com_proposta
+------------------------------------------------------------------------------
+  Tabelas:    clientes_lex_periodo_*_chat
+              JOIN propostas_por_lead_* ON lead_key
+  Condição:   lex_interagiu AND total_propostas > 0
+  Match proposta: seção 3
+
+------------------------------------------------------------------------------
+KPI: atendidos_periodo_com_venda
+------------------------------------------------------------------------------
+  Tabelas:    clientes_lex_periodo_*_chat
+              JOIN vendas_flags_* ON lead_key
+  Condição:   lex_interagiu AND tem_venda
+  Match venda: seção 5
+
+------------------------------------------------------------------------------
+KPI: atendidos_periodo_com_venda_liberada
+------------------------------------------------------------------------------
+  Idem acima com tem_liberada
+
+================================================================================
+8. FUNIL + PIZZAS (funil-pizza-lead-clientes.js)
+================================================================================
+
+Mesma base e match das seções 1–5.
+
+FUNIL clientes (por lead canônico):
+  Leads Únicos      → COUNT leads_canonical WHERE lead_dedup_key IS NOT NULL
+  Propostas Geradas → JOIN propostas_por_lead, total_propostas > 0
+  Vendas            → JOIN vendas_flags, tem_venda
+  Vendas Liberadas  → JOIN vendas_flags, tem_liberada
+
+FUNIL baseGeral (totais operacionais, sem atribuição a lead):
+  Propostas Geradas → COUNT(*) em propostas_periodo_* (created_at no período)
+  Vendas            → COUNT(DISTINCT codigoproposta) em vendas_periodo_* (datavenda)
+  Vendas Liberadas  → idem, status IN ('LIBERADA','LIBERADO')
+
+PIZZAS UTM (5 dimensões):
+  Tabela: leads_canonical_*
+  GROUP BY utm_source | utm_medium | utm_campaign | utm_content | utm_term
+  NULL/vazio → 'sem_utm_*'
+
+================================================================================
+9. LISTA / EXPORT (referência rápida)
+================================================================================
+
+Base: leads_canonical_* (mesmo match KPI)
+Colunas de conversão:
+  - propostas: propostas_por_lead + propostas_pares (match_rank)
+  - venda exibida: venda_canonica_* (desempate LIBERADA → rank → datavenda)
+Filtro status_venda: expande LIBERADO ↔ LIBERADA
+
+================================================================================
+10. MENSAGENS DE SISTEMA (chat — excluídas de interação real)
+================================================================================
+
+  Lead entrou no chat
+  Lead saiu do chat
+  Consultor entrou no chat
+  Consultor saiu no chat
+
+================================================================================
+FIM
+================================================================================
